@@ -182,7 +182,7 @@ export default function UploadPage() {
       setSuccess(true);
       
       setTimeout(() => {
-        router.push('/');
+        router.push('/dashboard');
       }, 3000);
       
     } catch (err) {
@@ -217,7 +217,7 @@ export default function UploadPage() {
         {/* Header */}
         <header className="glass border-b border-white/5">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <Link href="/">
+            <Link href="/dashboard">
               <Button variant="ghost" size="sm" className="text-gray-400 hover:text-white hover:bg-gray-800">
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Back
@@ -397,7 +397,7 @@ export default function UploadPage() {
                     </div>
                     <div className="flex items-center space-x-3 text-gray-300">
                       <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                      <span>Each object needs "word" and "definition" fields</span>
+                      <span>Each object needs &quot;word&quot; and &quot;definition&quot; fields</span>
                     </div>
                     <div className="flex items-center space-x-3 text-gray-300">
                       <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
