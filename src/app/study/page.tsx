@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
@@ -22,8 +22,9 @@ import {
   EyeOff,
 } from "lucide-react";
 import Link from "next/link";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, runTransaction } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { LearningMetadata, updateLearning } from "@/lib/learning-engine";
 
 // Interfaces remain the same
 interface Word {
@@ -32,6 +33,7 @@ interface Word {
   definition: string;
   createdAt: any;
   userId: string;
+  learning?: Partial<LearningMetadata>;
 }
 
 interface StudySession {
@@ -61,7 +63,7 @@ const initialSessionState: StudySession = {
   totalTime: 0,
   isActive: false,
   isPaused: false,
-  showDefinition: true,
+  showDefinition: false,
   wordsStudied: 0,
   sessionStartTime: 0,
 };
@@ -78,6 +80,9 @@ export default function StudyPage() {
   const [error, setError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(true);
   const [timeLeft, setTimeLeft] = useState(0);
+  const [wordStartedAt, setWordStartedAt] = useState(Date.now());
+  const [savingRecall, setSavingRecall] = useState(false);
+  const savingRecallRef = useRef(false);
 
   const [settings, setSettings] = useState<StudySettings>({
     wordsPerSession: 50,
@@ -192,6 +197,7 @@ export default function StudyPage() {
     });
 
     setTimeLeft(settings.timePerWord);
+    setWordStartedAt(Date.now());
     setShowSettings(false);
     setError(null);
   };
@@ -220,16 +226,65 @@ export default function StudyPage() {
         ...prev,
         currentIndex: prev.currentIndex + 1,
         wordsStudied: prev.wordsStudied + 1,
-        showDefinition: true,
+        showDefinition: false,
       };
     });
     setTimeLeft(settings.timePerWord);
+    setWordStartedAt(Date.now());
   }, [
     session.words,
     session.currentIndex,
     settings.timePerWord,
     settings.uniqueWordsMode,
   ]);
+
+  const recordRecall = async (correct: boolean) => {
+    if (!user || !currentWord || savingRecallRef.current) return;
+    savingRecallRef.current = true;
+    setSavingRecall(true);
+    const reviewedAt = new Date();
+    const responseTimeMs = Math.max(0, Date.now() - wordStartedAt);
+    const wordRef = doc(db, "gre_words", currentWord.id);
+
+    try {
+      const learning = await runTransaction(db, async (transaction: any) => {
+        const snapshot = await transaction.get(wordRef);
+        if (!snapshot.exists()) {
+          throw new Error("This vocabulary word no longer exists.");
+        }
+
+        const data = snapshot.data();
+        const updatedLearning = updateLearning(
+          data.learning,
+          { correct, responseTimeMs },
+          reviewedAt
+        );
+        const history = Array.isArray(data.learningHistory) ? data.learningHistory : [];
+        transaction.update(wordRef, {
+          learning: updatedLearning,
+          learningHistory: [
+            ...history.slice(-49),
+            { correct, timestamp: reviewedAt.toISOString(), responseTimeMs },
+          ],
+        });
+        return updatedLearning;
+      });
+
+      setAllWords((previous) =>
+        previous.map((word) =>
+          word.id === currentWord.id ? { ...word, learning } : word
+        )
+      );
+      setError(null);
+      handleNextWord();
+    } catch (recallError) {
+      console.error("Could not save recall result:", recallError);
+      setError("Could not save your recall result. Please try again.");
+    } finally {
+      savingRecallRef.current = false;
+      setSavingRecall(false);
+    }
+  };
 
   const returnToSettings = () => {
     setSession(initialSessionState);
@@ -268,7 +323,7 @@ export default function StudyPage() {
       <div className="min-h-screen bg-[#0a0a0a] text-white">
         <header className="glass border-b border-white/5 sticky top-0 z-50">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between">
-            <Link href="/">
+            <Link href="/dashboard">
               <Button
                 variant="ghost"
                 size="sm"
@@ -472,6 +527,9 @@ export default function StudyPage() {
                   variant="outline"
                 >
                   {session.showDefinition ? <EyeOff /> : <Eye />}
+                  <span className="ml-2">
+                    {session.showDefinition ? "Hide definition" : "Reveal definition"}
+                  </span>
                 </Button>
                 <Button
                   onClick={() =>
@@ -481,13 +539,34 @@ export default function StudyPage() {
                 >
                   {session.isPaused ? <Play /> : <Pause />}
                 </Button>
-                <Button
-                  onClick={handleNextWord}
-                  className="bg-blue-600 hover:bg-blue-700"
-                >
-                  <SkipForward />
-                </Button>
               </div>
+              {session.showDefinition && (
+                <div className="flex flex-col justify-center gap-3 sm:flex-row">
+                  <Button
+                    onClick={() => recordRecall(false)}
+                    disabled={savingRecall}
+                    variant="outline"
+                    className="border-red-500/40 text-red-300 hover:bg-red-500/10"
+                  >
+                    Need more practice
+                  </Button>
+                  <Button
+                    onClick={() => recordRecall(true)}
+                    disabled={savingRecall}
+                    className="bg-blue-600 hover:bg-blue-700"
+                  >
+                    I recalled it
+                  </Button>
+                  <Button
+                    onClick={handleNextWord}
+                    variant="ghost"
+                    className="text-gray-400"
+                  >
+                    <SkipForward className="mr-2 h-4 w-4" />
+                    Skip without rating
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
@@ -521,7 +600,7 @@ export default function StudyPage() {
                   <RotateCcw className="h-4 w-4 mr-2" />
                   New Session
                 </Button>
-                <Link href="/">
+                <Link href="/dashboard">
                   <Button variant="outline">
                     <BookOpen className="h-4 w-4 mr-2" />
                     Back to Vocabulary

@@ -160,7 +160,7 @@ export default function AddWordPage() {
       <div className="min-h-screen bg-[#0a0a0a] text-white">
         <header className="glass border-b border-white/5">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <Link href="/">
+            <Link href="/dashboard">
               <Button variant="ghost" size="sm" className="text-gray-400 hover:text-white hover:bg-gray-800">
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Back to List
@@ -236,7 +236,7 @@ export default function AddWordPage() {
                   {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
                   {loading ? 'Adding...' : 'Add to Vocabulary'}
                 </Button>
-                <Link href="/" className="flex-1">
+                <Link href="/dashboard" className="flex-1">
                   <Button variant="outline" className="w-full border-gray-700 text-gray-300 hover:bg-gray-800">Cancel</Button>
                 </Link>
               </div>

@@ -2,13 +2,14 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useRouter } from 'next/navigation';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, FileText, CheckCircle, AlertCircle, Brain, Sparkles, Download, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, FileText, CheckCircle, AlertCircle, Brain, Sparkles, Download, Eye, EyeOff, FileDown } from 'lucide-react';
 import Link from 'next/link';
 import { collection, writeBatch, doc, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 interface ExtractedWord {
   word: string;
@@ -31,11 +32,12 @@ export default function ExtractPage() {
   const [error, setError] = useState('');
   const [result, setResult] = useState<ProcessingResult | null>(null);
   const [uploadedCount, setUploadedCount] = useState(0);
+  const [importedWords, setImportedWords] = useState<ExtractedWord[]>([]);
+  const [exporting, setExporting] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [existingWords, setExistingWords] = useState<string[]>([]);
   const [showLowConfidence, setShowLowConfidence] = useState(false);
   const { user } = useAuth();
-  const router = useRouter();
 
   // Load existing words to check for duplicates
   useEffect(() => {
@@ -101,6 +103,8 @@ export default function ExtractPage() {
     setFile(selectedFile);
     setError('');
     setResult(null);
+    setSuccess(false);
+    setImportedWords([]);
   };
 
   const extractWordsFromText = (text: string): ExtractedWord[] => {
@@ -221,11 +225,14 @@ export default function ExtractPage() {
     }
   };
 
-  const toggleWordSelection = (index: number) => {
+  const toggleWordSelection = (selectedWord: ExtractedWord) => {
     if (!result) return;
     
-    const updatedWords = [...result.words];
-    updatedWords[index].selected = !updatedWords[index].selected;
+    const updatedWords = result.words.map((word) =>
+      word.word === selectedWord.word
+        ? { ...word, selected: !word.selected }
+        : word
+    );
     setResult({ ...result, words: updatedWords });
   };
 
@@ -241,6 +248,39 @@ export default function ExtractPage() {
     
     const updatedWords = result.words.map(w => ({ ...w, selected: false }));
     setResult({ ...result, words: updatedWords });
+  };
+
+  const exportWordsToPDF = (words: ExtractedWord[]) => {
+    if (words.length === 0) {
+      setError('Select at least one extracted word to export.');
+      return;
+    }
+
+    setExporting(true);
+    setError('');
+    try {
+      const pdf = new jsPDF();
+      pdf.setFontSize(18);
+      pdf.text('Lexora Vocabulary Import', 14, 20);
+      pdf.setFontSize(10);
+      pdf.setTextColor(100);
+      pdf.text(`Words: ${words.length}`, 14, 27);
+      autoTable(pdf, {
+        startY: 34,
+        head: [['Word', 'Definition']],
+        body: words.map(({ word, definition }) => [word, definition]),
+        theme: 'grid',
+        headStyles: { fillColor: [37, 99, 235], textColor: [255, 255, 255] },
+        styles: { font: 'helvetica', fontSize: 10, cellPadding: 3 },
+        columnStyles: { 0: { cellWidth: 45 }, 1: { cellWidth: 'auto' } },
+      });
+      pdf.save('lexora_vocabulary_import.pdf');
+    } catch (exportError) {
+      console.error('Failed to export extracted words:', exportError);
+      setError('Could not export the words to PDF. Please try again.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleUpload = async () => {
@@ -272,11 +312,8 @@ export default function ExtractPage() {
       await batch.commit();
       
       setUploadedCount(selectedWords.length);
+      setImportedWords(selectedWords);
       setSuccess(true);
-      
-      setTimeout(() => {
-        router.push('/');
-      }, 3000);
       
     } catch (err) {
       setError('Failed to import words. Please try again.');
@@ -295,7 +332,7 @@ export default function ExtractPage() {
         {/* Header */}
         <header className="glass border-b border-white/5">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <Link href="/">
+            <Link href="/dashboard">
               <Button variant="ghost" size="sm" className="text-gray-400 hover:text-white hover:bg-gray-800">
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Back
@@ -314,7 +351,7 @@ export default function ExtractPage() {
               Smart Extract
             </h1>
             <p className="text-gray-400 max-w-3xl mx-auto">
-              Upload documents and let AI extract vocabulary words and definitions automatically
+              Extract candidate vocabulary, review the results, and choose what to add to your library.
             </p>
           </div>
 
@@ -326,8 +363,17 @@ export default function ExtractPage() {
                 <div>
                   <p className="text-xl font-semibold">Import Successful!</p>
                   <p className="text-green-300">
-                    Successfully imported {uploadedCount} words. Redirecting...
+                    Successfully imported {uploadedCount} words.
                   </p>
+                  <Button
+                    onClick={() => exportWordsToPDF(importedWords)}
+                    disabled={exporting}
+                    variant="outline"
+                    className="mt-3 border-green-500/40 text-green-200 hover:bg-green-500/10"
+                  >
+                    <FileDown className="mr-2 h-4 w-4" />
+                    {exporting ? 'Creating PDF...' : 'Export imported words to PDF'}
+                  </Button>
                 </div>
               </div>
             </div>
@@ -458,15 +504,15 @@ export default function ExtractPage() {
 
                 {/* Words List */}
                 <div className="space-y-3 max-h-96 overflow-y-auto mb-6">
-                  {filteredWords.map((word, index) => (
+                  {filteredWords.map((word) => (
                     <div
-                      key={index}
+                      key={word.word}
                       className={`p-4 rounded-lg border cursor-pointer transition-all ${
                         word.selected
                           ? 'bg-purple-500/10 border-purple-500/30'
                           : 'bg-gray-900/50 border-gray-700 hover:border-gray-600'
                       }`}
-                      onClick={() => toggleWordSelection(index)}
+                      onClick={() => toggleWordSelection(word)}
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
@@ -515,6 +561,15 @@ export default function ExtractPage() {
                       Import {result.words.filter(w => w.selected).length} Words
                     </>
                   )}
+                </Button>
+                <Button
+                  onClick={() => exportWordsToPDF(result.words.filter((word) => word.selected))}
+                  disabled={exporting || result.words.every((word) => !word.selected)}
+                  variant="outline"
+                  className="mt-3 w-full border-gray-700 text-gray-300 hover:bg-gray-800"
+                >
+                  <FileDown className="mr-2 h-4 w-4" />
+                  {exporting ? 'Creating PDF...' : 'Export selected words to PDF'}
                 </Button>
               </div>
             )}

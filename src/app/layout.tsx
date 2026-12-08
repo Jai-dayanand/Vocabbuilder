@@ -6,8 +6,8 @@ import { AuthProvider } from '@/contexts/AuthContext';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'GRE Vocabulary Builder',
-  description: 'Master your GRE vocabulary with our interactive learning app',
+  title: 'Lexora — Adaptive Vocabulary Learning',
+  description: 'A focused adaptive learning platform for lasting GRE vocabulary retention',
 };
 
 export default function RootLayout({
